@@ -245,11 +245,17 @@ pub async fn discover(
             .items
             .into_iter()
             .map(|item| TokenHolding {
-                token_contract: item.token.as_ref().and_then(|token| token.address_hash.clone()),
+                token_contract: item
+                    .token
+                    .as_ref()
+                    .and_then(|token| token.address_hash.clone()),
                 name: item.token.as_ref().and_then(|token| token.name.clone()),
                 symbol: item.token.as_ref().and_then(|token| token.symbol.clone()),
                 decimals: item.token.as_ref().and_then(|token| token.decimals.clone()),
-                token_type: item.token.as_ref().and_then(|token| token.token_type.clone()),
+                token_type: item
+                    .token
+                    .as_ref()
+                    .and_then(|token| token.token_type.clone()),
                 raw_balance: item.value,
                 exchange_rate: item.token.and_then(|token| token.exchange_rate),
             })
