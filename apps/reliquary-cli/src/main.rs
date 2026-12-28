@@ -1,4 +1,5 @@
 mod discovery;
+mod history;
 
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
@@ -53,6 +54,9 @@ enum Commands {
         /// Contracts per page (1-100).
         #[arg(long, default_value_t = 20)]
         page_size: u32,
+        /// Maximum pages fetched per historical activity feed.
+        #[arg(long, default_value_t = 2)]
+        history_pages: u32,
         /// Emit machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -162,6 +166,7 @@ async fn main() -> Result<()> {
             rest_api_url,
             pages,
             page_size,
+            history_pages,
             json: as_json,
         } => {
             let records = discovery::discover(
@@ -172,6 +177,7 @@ async fn main() -> Result<()> {
                 &chain_id,
                 pages,
                 page_size,
+                history_pages,
             )
             .await?;
             if as_json {
@@ -205,6 +211,23 @@ async fn main() -> Result<()> {
                             holding.decimals.as_deref().unwrap_or("?")
                         );
                     }
+                    let history = &record.historical_activity;
+                    println!(
+                        "    history: oldest={} latest={} txs={} internal={} token_transfers={} native_balance_changes={} complete={}",
+                        history.oldest_observed_activity.as_deref().unwrap_or("unknown"),
+                        history.latest_observed_activity.as_deref().unwrap_or("unknown"),
+                        history.transactions.records_observed,
+                        history.internal_transactions.records_observed,
+                        history.token_transfers.records_observed,
+                        history.native_flows.balance_changes.records_observed,
+                        history.history_complete
+                    );
+                    println!(
+                        "    native balance deltas: positive={} negative={} unparsed_or_zero={}",
+                        history.native_flows.positive_deltas,
+                        history.native_flows.negative_deltas,
+                        history.native_flows.zero_or_unparsed_deltas
+                    );
                 }
                 println!();
                 println!("Important: this is a discovery queue, not a list of recoverable assets.");
