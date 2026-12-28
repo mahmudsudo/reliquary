@@ -30,7 +30,7 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Discover explorer-indexed verified contracts and check their current native balances.
+    /// Discover verified contracts, activity counters, and ERC-20 holdings.
     Discover {
         /// EVM JSON-RPC URL. May also be supplied through RELIQUARY_RPC_URL.
         #[arg(long, env = "RELIQUARY_RPC_URL")]
@@ -44,7 +44,10 @@ enum Commands {
         /// Blockscout-compatible Etherscan API endpoint.
         #[arg(long, default_value = "https://api.blockscout.com/v2/api")]
         api_url: String,
-        /// Maximum pages to fetch.
+        /// Blockscout REST API base URL.
+        #[arg(long, default_value = "https://api.blockscout.com")]
+        rest_api_url: String,
+        /// Maximum pages of verified contracts to fetch.
         #[arg(long, default_value_t = 1)]
         pages: u32,
         /// Contracts per page (1-100).
@@ -156,13 +159,21 @@ async fn main() -> Result<()> {
             api_key,
             chain_id,
             api_url,
+            rest_api_url,
             pages,
             page_size,
             json: as_json,
         } => {
-            let records =
-                discovery::discover(&rpc_url, &api_url, &api_key, &chain_id, pages, page_size)
-                    .await?;
+            let records = discovery::discover(
+                &rpc_url,
+                &api_url,
+                &rest_api_url,
+                &api_key,
+                &chain_id,
+                pages,
+                page_size,
+            )
+            .await?;
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&records)?);
             } else {
@@ -173,18 +184,31 @@ async fn main() -> Result<()> {
                 for record in &records {
                     let c = &record.candidate;
                     println!(
-                        "{}  {}  balance={}  code={} bytes  status={:?}",
+                        "{}  {}  native_balance={} wei  txs={}  token_transfers={}  erc20_holdings={}{}",
                         c.address,
                         record.contract_name.as_deref().unwrap_or("(unnamed)"),
                         c.native_balance_wei,
-                        c.bytecode_bytes,
-                        c.status
+                        record.activity_counters.transactions_count,
+                        record.activity_counters.token_transfers_count,
+                        record.token_holdings.len(),
+                        if record.token_holdings_truncated { "+" } else { "" }
                     );
+                    for holding in &record.token_holdings {
+                        println!(
+                            "    token={}  raw_balance={}  decimals={}",
+                            holding.symbol.as_deref().unwrap_or("(unknown)"),
+                            holding.raw_balance,
+                            holding.decimals.as_deref().unwrap_or("?")
+                        );
+                    }
                 }
                 println!();
                 println!("Important: this is a discovery queue, not a list of recoverable assets.");
                 println!(
-                    "Explorer verification and a current balance do not prove inactivity, ownership, or a valid claim path."
+                    "Activity counters are lifetime counts, not last-activity dates. Token holdings are explorer-indexed first-page data."
+                );
+                println!(
+                    "Neither balances, counters nor verified source code prove inactivity, ownership, or a valid claim path."
                 );
                 println!("Read-only checks only; no transaction was signed or broadcast.");
             }
