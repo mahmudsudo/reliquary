@@ -170,11 +170,7 @@ pub async fn inspect_address_history(
         max_pages,
     )
     .await?;
-    summarize_timestamps(
-        &mut internal_transactions,
-        &internal_items,
-        &["timestamp"],
-    );
+    summarize_timestamps(&mut internal_transactions, &internal_items, &["timestamp"]);
 
     let (mut token_transfers, token_items) = fetch_paginated(
         client,
@@ -192,11 +188,7 @@ pub async fn inspect_address_history(
         max_pages,
     )
     .await?;
-    summarize_timestamps(
-        &mut balance_changes,
-        &balance_items,
-        &["block_timestamp"],
-    );
+    summarize_timestamps(&mut balance_changes, &balance_items, &["block_timestamp"]);
 
     let mut native_flows = NativeFlowSummary {
         balance_changes,
@@ -204,7 +196,10 @@ pub async fn inspect_address_history(
     };
     for item in balance_items {
         match item.get("delta").and_then(string_value) {
-            Some(delta) if delta.starts_with('-') && delta.trim_start_matches('-').chars().any(|c| c != '0') => {
+            Some(delta)
+                if delta.starts_with('-')
+                    && delta.trim_start_matches('-').chars().any(|c| c != '0') =>
+            {
                 native_flows.negative_deltas += 1;
             }
             Some(delta) if delta.chars().any(|c| c.is_ascii_digit() && c != '0') => {
