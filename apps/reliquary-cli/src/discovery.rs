@@ -313,3 +313,49 @@ pub async fn discover(
     }
     Ok(records)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_activity_counter_response() {
+        let counters: ActivityCounters = serde_json::from_value(json!({
+            "transactions_count": "12",
+            "token_transfers_count": "4",
+            "gas_usage_count": "9",
+            "validations_count": "0"
+        }))
+        .unwrap();
+
+        assert_eq!(counters.transactions_count, "12");
+        assert_eq!(counters.token_transfers_count, "4");
+    }
+
+    #[test]
+    fn parses_erc20_balance_page_and_pagination_marker() {
+        let page: TokenPage = serde_json::from_value(json!({
+            "items": [{
+                "value": "2500000",
+                "token": {
+                    "address_hash": "0x0000000000000000000000000000000000000001",
+                    "name": "Example Token",
+                    "symbol": "EXT",
+                    "decimals": "6",
+                    "type": "ERC-20",
+                    "exchange_rate": "1.25"
+                }
+            }],
+            "next_page_params": {"id": 123, "value": "2500000"}
+        }))
+        .unwrap();
+
+        assert_eq!(page.items.len(), 1);
+        assert_eq!(page.items[0].value, "2500000");
+        assert_eq!(
+            page.items[0].token.as_ref().and_then(|token| token.symbol.as_deref()),
+            Some("EXT")
+        );
+        assert!(page.next_page_params.is_some());
+    }
+}
