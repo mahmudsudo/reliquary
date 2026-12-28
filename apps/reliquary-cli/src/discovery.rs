@@ -241,7 +241,7 @@ pub async fn discover(
             entry.address
         );
         let token_page: TokenPage = explorer_get(&client, &tokens_url, api_key).await?;
-        let token_holdings = token_page
+        let token_holdings: Vec<TokenHolding> = token_page
             .items
             .into_iter()
             .map(|item| TokenHolding {
