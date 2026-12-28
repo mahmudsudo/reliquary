@@ -169,16 +169,16 @@ async fn main() -> Result<()> {
             history_pages,
             json: as_json,
         } => {
-            let records = discovery::discover(
-                &rpc_url,
-                &api_url,
-                &rest_api_url,
-                &api_key,
-                &chain_id,
+            let records = discovery::discover(discovery::DiscoveryConfig {
+                rpc_url: &rpc_url,
+                api_url: &api_url,
+                rest_api_url: &rest_api_url,
+                api_key: &api_key,
+                chain_id: &chain_id,
                 pages,
                 page_size,
                 history_pages,
-            )
+            })
             .await?;
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&records)?);
