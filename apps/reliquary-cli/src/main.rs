@@ -90,11 +90,11 @@ async fn main() -> Result<()> {
 
             let chain_id = rpc(&client, &rpc_url, "eth_chainId", json!([])).await?;
             let block = rpc(&client, &rpc_url, "eth_blockNumber", json!([])).await?;
-            let balance = rpc(&client, &rpc_url, "eth_getBalance", json!([address, "latest"])).await?;
-            let code = rpc(&client, &rpc_url, "eth_getCode", json!([address, "latest"])).await?;
-
             let chain_id = chain_id.as_str().context("eth_chainId was not a hex string")?.to_owned();
             let block = block.as_str().context("eth_blockNumber was not a hex string")?.to_owned();
+            let balance = rpc(&client, &rpc_url, "eth_getBalance", json!([address, block.clone()])).await?;
+            let code = rpc(&client, &rpc_url, "eth_getCode", json!([address, block.clone()])).await?;
+
             let balance = balance.as_str().context("eth_getBalance was not a hex string")?.to_owned();
             let code = code.as_str().context("eth_getCode was not a hex string")?;
             let bytecode_bytes = code.strip_prefix("0x").unwrap_or(code).len() / 2;
