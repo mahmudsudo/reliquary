@@ -122,16 +122,29 @@ fn validate_address(address: &str) -> Result<()> {
 
 /// Discover verified contracts, then enrich them with pinned RPC observations,
 /// indexed activity counters, and one page of ERC-20 holdings.
-pub async fn discover(
-    rpc_url: &str,
-    api_url: &str,
-    rest_api_url: &str,
-    api_key: &str,
-    chain_id: &str,
-    pages: u32,
-    page_size: u32,
-    history_pages: u32,
-) -> Result<Vec<DiscoveryRecord>> {
+pub struct DiscoveryConfig<'a> {
+    pub rpc_url: &'a str,
+    pub api_url: &'a str,
+    pub rest_api_url: &'a str,
+    pub api_key: &'a str,
+    pub chain_id: &'a str,
+    pub pages: u32,
+    pub page_size: u32,
+    pub history_pages: u32,
+}
+
+pub async fn discover(config: DiscoveryConfig<'_>) -> Result<Vec<DiscoveryRecord>> {
+    let DiscoveryConfig {
+        rpc_url,
+        api_url,
+        rest_api_url,
+        api_key,
+        chain_id,
+        pages,
+        page_size,
+        history_pages,
+    } = config;
+
     if pages == 0 || page_size == 0 || page_size > 100 || history_pages == 0 {
         bail!("pages and history-pages must be >= 1; page-size must be between 1 and 100");
     }
