@@ -353,7 +353,10 @@ mod tests {
         assert_eq!(page.items.len(), 1);
         assert_eq!(page.items[0].value, "2500000");
         assert_eq!(
-            page.items[0].token.as_ref().and_then(|token| token.symbol.as_deref()),
+            page.items[0]
+                .token
+                .as_ref()
+                .and_then(|token| token.symbol.as_deref()),
             Some("EXT")
         );
         assert!(page.next_page_params.is_some());
