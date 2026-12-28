@@ -191,7 +191,11 @@ async fn main() -> Result<()> {
                         record.activity_counters.transactions_count,
                         record.activity_counters.token_transfers_count,
                         record.token_holdings.len(),
-                        if record.token_holdings_truncated { "+" } else { "" }
+                        if record.token_holdings_truncated {
+                            "+"
+                        } else {
+                            ""
+                        }
                     );
                     for holding in &record.token_holdings {
                         println!(
