@@ -214,8 +214,14 @@ async fn main() -> Result<()> {
                     let history = &record.historical_activity;
                     println!(
                         "    history: oldest={} latest={} txs={} internal={} token_transfers={} native_balance_changes={} complete={}",
-                        history.oldest_observed_activity.as_deref().unwrap_or("unknown"),
-                        history.latest_observed_activity.as_deref().unwrap_or("unknown"),
+                        history
+                            .oldest_observed_activity
+                            .as_deref()
+                            .unwrap_or("unknown"),
+                        history
+                            .latest_observed_activity
+                            .as_deref()
+                            .unwrap_or("unknown"),
                         history.transactions.records_observed,
                         history.internal_transactions.records_observed,
                         history.token_transfers.records_observed,
