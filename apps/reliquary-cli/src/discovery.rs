@@ -1,7 +1,7 @@
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use reliquary_core::{AssetCandidate, Evidence};
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::time::Duration;
 
 #[derive(Debug, Deserialize)]
@@ -30,17 +30,26 @@ async fn rpc(client: &reqwest::Client, url: &str, method: &str, params: Value) -
     let response: Value = client
         .post(url)
         .json(&json!({"jsonrpc":"2.0","id":1,"method":method,"params":params}))
-        .send().await.with_context(|| format!("RPC request failed: {method}"))?
-        .error_for_status()?.json().await
+        .send()
+        .await
+        .with_context(|| format!("RPC request failed: {method}"))?
+        .error_for_status()?
+        .json()
+        .await
         .with_context(|| format!("invalid JSON-RPC response: {method}"))?;
     if let Some(error) = response.get("error") {
         bail!("JSON-RPC {method} error: {error}");
     }
-    response.get("result").cloned().with_context(|| format!("missing result: {method}"))
+    response
+        .get("result")
+        .cloned()
+        .with_context(|| format!("missing result: {method}"))
 }
 
 fn validate_address(address: &str) -> Result<()> {
-    let raw = address.strip_prefix("0x").context("explorer returned address without 0x prefix")?;
+    let raw = address
+        .strip_prefix("0x")
+        .context("explorer returned address without 0x prefix")?;
     if raw.len() != 40 || hex::decode(raw).is_err() {
         bail!("explorer returned malformed EVM address: {address}");
     }
@@ -67,17 +76,28 @@ pub async fn discover(
         .build()?;
 
     let rpc_chain = rpc(&client, rpc_url, "eth_chainId", json!([])).await?;
-    let rpc_chain = rpc_chain.as_str().context("eth_chainId was not a hex string")?;
-    let expected = format!("0x{:x}", chain_id.parse::<u64>().context("chain-id must be a decimal integer")?);
+    let rpc_chain = rpc_chain
+        .as_str()
+        .context("eth_chainId was not a hex string")?;
+    let expected = format!(
+        "0x{:x}",
+        chain_id
+            .parse::<u64>()
+            .context("chain-id must be a decimal integer")?
+    );
     if !rpc_chain.eq_ignore_ascii_case(&expected) {
         bail!("RPC chain mismatch: requested chain {chain_id}, endpoint reports {rpc_chain}");
     }
     let block = rpc(&client, rpc_url, "eth_blockNumber", json!([])).await?;
-    let block = block.as_str().context("eth_blockNumber was not a hex string")?.to_owned();
+    let block = block
+        .as_str()
+        .context("eth_blockNumber was not a hex string")?
+        .to_owned();
 
     let mut entries = Vec::new();
     for page in 1..=pages {
-        let response: ExplorerEnvelope = client.get(api_url)
+        let response: ExplorerEnvelope = client
+            .get(api_url)
             .query(&[
                 ("chain_id", chain_id.to_owned()),
                 ("module", "contract".to_owned()),
@@ -87,18 +107,30 @@ pub async fn discover(
                 ("filter", "verified".to_owned()),
             ])
             .bearer_auth(api_key)
-            .send().await.context("Blockscout contract-list request failed")?
-            .error_for_status()?.json().await.context("invalid Blockscout response")?;
+            .send()
+            .await
+            .context("Blockscout contract-list request failed")?
+            .error_for_status()?
+            .json()
+            .await
+            .context("invalid Blockscout response")?;
 
         if response.status.as_deref() != Some("1") {
-            bail!("Blockscout rejected contract-list request: {}", response.message.unwrap_or_else(|| "unknown API error".into()));
+            bail!(
+                "Blockscout rejected contract-list request: {}",
+                response
+                    .message
+                    .unwrap_or_else(|| "unknown API error".into())
+            );
         }
-        let result = response.result.context("Blockscout response omitted result")?;
+        let result = response
+            .result
+            .context("Blockscout response omitted result")?;
         if result.is_null() || result.as_array().is_some_and(Vec::is_empty) {
             break;
         }
-        let page_entries: Vec<ContractEntry> = serde_json::from_value(result)
-            .context("unexpected contract-list result schema")?;
+        let page_entries: Vec<ContractEntry> =
+            serde_json::from_value(result).context("unexpected contract-list result schema")?;
         let count = page_entries.len();
         entries.extend(page_entries);
         if count < page_size as usize {
@@ -109,9 +141,24 @@ pub async fn discover(
     let mut records = Vec::with_capacity(entries.len());
     for entry in entries {
         validate_address(&entry.address)?;
-        let balance = rpc(&client, rpc_url, "eth_getBalance", json!([entry.address, block.clone()])).await?;
-        let balance = balance.as_str().context("eth_getBalance was not a hex string")?.to_owned();
-        let code = rpc(&client, rpc_url, "eth_getCode", json!([entry.address, block.clone()])).await?;
+        let balance = rpc(
+            &client,
+            rpc_url,
+            "eth_getBalance",
+            json!([entry.address, block.clone()]),
+        )
+        .await?;
+        let balance = balance
+            .as_str()
+            .context("eth_getBalance was not a hex string")?
+            .to_owned();
+        let code = rpc(
+            &client,
+            rpc_url,
+            "eth_getCode",
+            json!([entry.address, block.clone()]),
+        )
+        .await?;
         let code = code.as_str().context("eth_getCode was not a hex string")?;
         let bytecode_bytes = code.strip_prefix("0x").unwrap_or(code).len() / 2;
 
