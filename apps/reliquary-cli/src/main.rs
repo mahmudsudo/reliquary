@@ -1,13 +1,16 @@
 mod discovery;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use reliquary_core::AssetCandidate;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use std::time::Duration;
 
 #[derive(Debug, Parser)]
-#[command(name = "reliquary", about = "Read-only stranded-asset discovery and forensic inspection")]
+#[command(
+    name = "reliquary",
+    about = "Read-only stranded-asset discovery and forensic inspection"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -68,11 +71,16 @@ async fn rpc(client: &reqwest::Client, url: &str, method: &str, params: Value) -
     if let Some(error) = response.get("error") {
         bail!("JSON-RPC {method} error: {error}");
     }
-    response.get("result").cloned().with_context(|| format!("missing result for {method}"))
+    response
+        .get("result")
+        .cloned()
+        .with_context(|| format!("missing result for {method}"))
 }
 
 fn validate_address(address: &str) -> Result<()> {
-    let raw = address.strip_prefix("0x").context("address must start with 0x")?;
+    let raw = address
+        .strip_prefix("0x")
+        .context("address must start with 0x")?;
     if raw.len() != 40 || hex::decode(raw).is_err() {
         bail!("address must contain exactly 20 hexadecimal bytes");
     }
@@ -82,7 +90,11 @@ fn validate_address(address: &str) -> Result<()> {
 #[tokio::main]
 async fn main() -> Result<()> {
     match Cli::parse().command {
-        Commands::Inspect { rpc_url, address, json: as_json } => {
+        Commands::Inspect {
+            rpc_url,
+            address,
+            json: as_json,
+        } => {
             validate_address(&address)?;
             let client = reqwest::Client::builder()
                 .timeout(Duration::from_secs(15))
@@ -90,16 +102,38 @@ async fn main() -> Result<()> {
 
             let chain_id = rpc(&client, &rpc_url, "eth_chainId", json!([])).await?;
             let block = rpc(&client, &rpc_url, "eth_blockNumber", json!([])).await?;
-            let chain_id = chain_id.as_str().context("eth_chainId was not a hex string")?.to_owned();
-            let block = block.as_str().context("eth_blockNumber was not a hex string")?.to_owned();
-            let balance = rpc(&client, &rpc_url, "eth_getBalance", json!([address, block.clone()])).await?;
-            let code = rpc(&client, &rpc_url, "eth_getCode", json!([address, block.clone()])).await?;
+            let chain_id = chain_id
+                .as_str()
+                .context("eth_chainId was not a hex string")?
+                .to_owned();
+            let block = block
+                .as_str()
+                .context("eth_blockNumber was not a hex string")?
+                .to_owned();
+            let balance = rpc(
+                &client,
+                &rpc_url,
+                "eth_getBalance",
+                json!([address, block.clone()]),
+            )
+            .await?;
+            let code = rpc(
+                &client,
+                &rpc_url,
+                "eth_getCode",
+                json!([address, block.clone()]),
+            )
+            .await?;
 
-            let balance = balance.as_str().context("eth_getBalance was not a hex string")?.to_owned();
+            let balance = balance
+                .as_str()
+                .context("eth_getBalance was not a hex string")?
+                .to_owned();
             let code = code.as_str().context("eth_getCode was not a hex string")?;
             let bytecode_bytes = code.strip_prefix("0x").unwrap_or(code).len() / 2;
 
-            let candidate = AssetCandidate::from_rpc(chain_id, address, balance, bytecode_bytes, block);
+            let candidate =
+                AssetCandidate::from_rpc(chain_id, address, balance, bytecode_bytes, block);
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&candidate)?);
             } else {
@@ -118,11 +152,17 @@ async fn main() -> Result<()> {
             }
         }
         Commands::Discover {
-            rpc_url, api_key, chain_id, api_url, pages, page_size, json: as_json
+            rpc_url,
+            api_key,
+            chain_id,
+            api_url,
+            pages,
+            page_size,
+            json: as_json,
         } => {
-            let records = discovery::discover(
-                &rpc_url, &api_url, &api_key, &chain_id, pages, page_size
-            ).await?;
+            let records =
+                discovery::discover(&rpc_url, &api_url, &api_key, &chain_id, pages, page_size)
+                    .await?;
             if as_json {
                 println!("{}", serde_json::to_string_pretty(&records)?);
             } else {
@@ -143,7 +183,9 @@ async fn main() -> Result<()> {
                 }
                 println!();
                 println!("Important: this is a discovery queue, not a list of recoverable assets.");
-                println!("Explorer verification and a current balance do not prove inactivity, ownership, or a valid claim path.");
+                println!(
+                    "Explorer verification and a current balance do not prove inactivity, ownership, or a valid claim path."
+                );
                 println!("Read-only checks only; no transaction was signed or broadcast.");
             }
         }
