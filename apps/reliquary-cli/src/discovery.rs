@@ -48,7 +48,7 @@ fn validate_address(address: &str) -> Result<()> {
 }
 
 /// Discover verified contracts from a Blockscout-compatible Etherscan API, then
-/// corroborate current native balance and runtime code against the supplied RPC.
+/// corroborate balance and runtime code at one pinned RPC block.
 pub async fn discover(
     rpc_url: &str,
     api_url: &str,
@@ -109,9 +109,9 @@ pub async fn discover(
     let mut records = Vec::with_capacity(entries.len());
     for entry in entries {
         validate_address(&entry.address)?;
-        let balance = rpc(&client, rpc_url, "eth_getBalance", json!([entry.address, "latest"])).await?;
+        let balance = rpc(&client, rpc_url, "eth_getBalance", json!([entry.address, block.clone()])).await?;
         let balance = balance.as_str().context("eth_getBalance was not a hex string")?.to_owned();
-        let code = rpc(&client, rpc_url, "eth_getCode", json!([entry.address, "latest"])).await?;
+        let code = rpc(&client, rpc_url, "eth_getCode", json!([entry.address, block.clone()])).await?;
         let code = code.as_str().context("eth_getCode was not a hex string")?;
         let bytecode_bytes = code.strip_prefix("0x").unwrap_or(code).len() / 2;
 
