@@ -7,10 +7,10 @@ Reliquary is not a private-key hunting tool. Inactivity, public lost-key stateme
 ## Current implementation
 
 - `inspect`: inspect an EVM address using JSON-RPC (chain ID, block, native balance and runtime code).
-- `discover`: enumerate explorer-indexed verified contracts through a Blockscout-compatible API, then enrich each candidate with a pinned native balance/code observation, indexed activity counters, and a page of ERC-20 holdings.
+- `discover`: enumerate explorer-indexed verified contracts through a Blockscout-compatible API, then enrich each candidate with a pinned native balance/code observation, indexed activity counters, a page of ERC-20 holdings, and bounded history from transactions, internal transactions, token transfers, and native balance changes.
 - Structured JSON output preserves provider observations and conservative recovery classifications.
 
-Discovery is intentionally a candidate-generation step. Activity counters are lifetime counts, not last-activity timestamps. Token holdings are explorer-indexed first-page data. The scanner does **not** yet reconstruct full historical activity, enumerate every token page, inspect proxy/admin storage, decode claim functions, or establish legal/technical recovery authority. Explorer verification is not a security or ownership attestation.
+Discovery is intentionally a candidate-generation step. Activity counters are lifetime counts, not last-activity timestamps. Token holdings are explorer-indexed first-page data. Historical feeds follow Blockscout keyset cursors up to `--history-pages` per feed. The output reports oldest/newest observed timestamps, feed record counts, native balance-change direction counts, and whether more pages remain. `history_complete=true` means only that the configured feeds returned no further cursor; it is not proof that the explorer has indexed every chain event. The scanner does **not** yet enumerate every token page, inspect proxy/admin storage, decode claim functions, or establish legal/technical recovery authority. Explorer verification is not a security or ownership attestation.
 
 ## Quick start
 
@@ -43,12 +43,13 @@ cargo run -p reliquary-cli -- discover \
   --chain-id 1 \
   --pages 2 \
   --page-size 20 \
+  --history-pages 2 \
   --json
 ```
 
 The default contract-list API is `https://api.blockscout.com/v2/api` and the default REST API base is `https://api.blockscout.com`. Override them with `--api-url` and `--rest-api-url` for another Blockscout-compatible deployment. The RPC endpoint must match the requested chain ID; Reliquary checks this before scanning. API access and supported chains depend on the provider and plan. Blockscout currently lists Base (8453) as requiring a paid plan on its hosted API, so use a suitable independent endpoint if you are keeping the experiment at zero cost.
 
-For every discovered contract, the scanner performs two pinned read-only RPC calls (`eth_getBalance` and `eth_getCode`), plus explorer API requests for activity counters and the first 100 ERC-20 holdings. Keep page counts conservative and respect provider rate limits.
+For every discovered contract, the scanner performs two pinned read-only RPC calls (`eth_getBalance` and `eth_getCode`), plus explorer API requests for activity counters, the first 100 ERC-20 holdings, and up to `--history-pages` pages each from four historical feeds. That can generate a significant number of requests; keep both page limits conservative and respect provider rate limits.
 
 ## Workspace
 
@@ -69,7 +70,7 @@ A balance is not a recovery opportunity by itself. Findings progress through dis
 
 ## Roadmap
 
-1. Historical activity reconstruction and complete token-balance pagination.
+1. Complete token-balance pagination and independent cross-provider verification.
 2. ABI/source and bytecode-assisted function classification.
 3. Proxy, role, beneficiary, timelock and governance authority analysis.
 4. Reproducible evidence bundles with block hashes, provider identity and independent corroboration.
