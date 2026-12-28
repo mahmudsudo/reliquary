@@ -11,10 +11,32 @@ struct ExplorerEnvelope {
     result: Option<Value>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ActivityCounters {
+    pub transactions_count: String,
+    pub token_transfers_count: String,
+    pub gas_usage_count: String,
+    pub validations_count: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TokenHolding {
+    pub token_contract: Option<String>,
+    pub name: Option<String>,
+    pub symbol: Option<String>,
+    pub decimals: Option<String>,
+    pub token_type: Option<String>,
+    pub raw_balance: String,
+    pub exchange_rate: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct DiscoveryRecord {
     pub contract_name: Option<String>,
     pub explorer_verified: Option<String>,
+    pub activity_counters: ActivityCounters,
+    pub token_holdings: Vec<TokenHolding>,
+    pub token_holdings_truncated: bool,
     pub candidate: AssetCandidate,
 }
 
@@ -24,6 +46,29 @@ struct ContractEntry {
     #[serde(rename = "contractName")]
     contract_name: Option<String>,
     verified: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TokenPage {
+    items: Vec<TokenBalanceItem>,
+    next_page_params: Option<Value>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TokenBalanceItem {
+    value: String,
+    token: Option<TokenMetadata>,
+}
+
+#[derive(Debug, Deserialize)]
+struct TokenMetadata {
+    address_hash: Option<String>,
+    name: Option<String>,
+    symbol: Option<String>,
+    decimals: Option<String>,
+    #[serde(rename = "type")]
+    token_type: Option<String>,
+    exchange_rate: Option<String>,
 }
 
 async fn rpc(client: &reqwest::Client, url: &str, method: &str, params: Value) -> Result<Value> {
@@ -46,6 +91,23 @@ async fn rpc(client: &reqwest::Client, url: &str, method: &str, params: Value) -
         .with_context(|| format!("missing result: {method}"))
 }
 
+async fn explorer_get<T: for<'de> Deserialize<'de>>(
+    client: &reqwest::Client,
+    url: &str,
+    api_key: &str,
+) -> Result<T> {
+    client
+        .get(url)
+        .bearer_auth(api_key)
+        .send()
+        .await
+        .with_context(|| format!("explorer request failed: {url}"))?
+        .error_for_status()?
+        .json()
+        .await
+        .with_context(|| format!("invalid explorer response: {url}"))
+}
+
 fn validate_address(address: &str) -> Result<()> {
     let raw = address
         .strip_prefix("0x")
@@ -56,11 +118,12 @@ fn validate_address(address: &str) -> Result<()> {
     Ok(())
 }
 
-/// Discover verified contracts from a Blockscout-compatible Etherscan API, then
-/// corroborate balance and runtime code at one pinned RPC block.
+/// Discover verified contracts, then enrich them with pinned RPC observations,
+/// indexed activity counters, and one page of ERC-20 holdings.
 pub async fn discover(
     rpc_url: &str,
     api_url: &str,
+    rest_api_url: &str,
     api_key: &str,
     chain_id: &str,
     pages: u32,
@@ -162,6 +225,37 @@ pub async fn discover(
         let code = code.as_str().context("eth_getCode was not a hex string")?;
         let bytecode_bytes = code.strip_prefix("0x").unwrap_or(code).len() / 2;
 
+        let counters_url = format!(
+            "{}/{}/api/v2/addresses/{}/counters",
+            rest_api_url.trim_end_matches('/'),
+            chain_id,
+            entry.address
+        );
+        let activity_counters: ActivityCounters =
+            explorer_get(&client, &counters_url, api_key).await?;
+
+        let tokens_url = format!(
+            "{}/{}/api/v2/addresses/{}/tokens?type=ERC-20&items_count=100",
+            rest_api_url.trim_end_matches('/'),
+            chain_id,
+            entry.address
+        );
+        let token_page: TokenPage = explorer_get(&client, &tokens_url, api_key).await?;
+        let token_holdings = token_page
+            .items
+            .into_iter()
+            .map(|item| TokenHolding {
+                token_contract: item.token.as_ref().and_then(|token| token.address_hash.clone()),
+                name: item.token.as_ref().and_then(|token| token.name.clone()),
+                symbol: item.token.as_ref().and_then(|token| token.symbol.clone()),
+                decimals: item.token.as_ref().and_then(|token| token.decimals.clone()),
+                token_type: item.token.as_ref().and_then(|token| token.token_type.clone()),
+                raw_balance: item.value,
+                exchange_rate: item.token.and_then(|token| token.exchange_rate),
+            })
+            .collect();
+        let token_holdings_truncated = token_page.next_page_params.is_some();
+
         let mut candidate = AssetCandidate::from_rpc(
             rpc_chain.to_owned(),
             entry.address,
@@ -180,9 +274,34 @@ pub async fn discover(
             block_reference: None,
             note: "Explorer-indexed contract metadata. Verification means source was submitted/matched by the explorer; it does not establish safety, activity, ownership, or recoverability.".into(),
         });
+        candidate.evidence.push(Evidence {
+            kind: "explorer_activity_counters".into(),
+            source: counters_url,
+            observed_value: format!(
+                "transactions={}; token_transfers={}; gas_usage={}",
+                activity_counters.transactions_count,
+                activity_counters.token_transfers_count,
+                activity_counters.gas_usage_count
+            ),
+            block_reference: None,
+            note: "Explorer-indexed lifetime counters. These are not a last-activity timestamp and do not establish inactivity.".into(),
+        });
+        candidate.evidence.push(Evidence {
+            kind: "explorer_token_holdings".into(),
+            source: tokens_url,
+            observed_value: format!(
+                "{} ERC-20 holding(s) returned; more_pages={token_holdings_truncated}",
+                token_holdings.len()
+            ),
+            block_reference: None,
+            note: "Explorer-indexed token balances, in each token's smallest unit. First page only; values and metadata require independent verification.".into(),
+        });
         records.push(DiscoveryRecord {
             contract_name: entry.contract_name,
             explorer_verified: entry.verified,
+            activity_counters,
+            token_holdings,
+            token_holdings_truncated,
             candidate,
         });
     }
