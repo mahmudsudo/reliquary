@@ -7,10 +7,10 @@ Reliquary is not a private-key hunting tool. Inactivity, public lost-key stateme
 ## Current implementation
 
 - `inspect`: inspect an EVM address using JSON-RPC (chain ID, block, native balance and runtime code).
-- `discover`: enumerate explorer-indexed verified contracts through a Blockscout-compatible API, then check each address's current native balance and runtime code against a separately configured JSON-RPC endpoint.
-- Structured JSON output includes source observations and conservative recovery classifications.
+- `discover`: enumerate explorer-indexed verified contracts through a Blockscout-compatible API, then enrich each candidate with a pinned native balance/code observation, indexed activity counters, and a page of ERC-20 holdings.
+- Structured JSON output preserves provider observations and conservative recovery classifications.
 
-Discovery is intentionally a candidate-generation step. The current scanner does **not** yet measure historical inactivity, enumerate ERC-20 holdings, inspect proxy/admin slots, decode claim functions, or establish legal/technical recovery authority. Explorer verification is not a security or ownership attestation.
+Discovery is intentionally a candidate-generation step. Activity counters are lifetime counts, not last-activity timestamps. Token holdings are explorer-indexed first-page data. The scanner does **not** yet reconstruct full historical activity, enumerate every token page, inspect proxy/admin storage, decode claim functions, or establish legal/technical recovery authority. Explorer verification is not a security or ownership attestation.
 
 ## Quick start
 
@@ -46,9 +46,9 @@ cargo run -p reliquary-cli -- discover \
   --json
 ```
 
-The default explorer API is `https://api.blockscout.com/v2/api`. Override it with `--api-url` for another Blockscout-compatible endpoint. The RPC endpoint must match the requested chain ID; Reliquary checks this before scanning. API access and supported chains depend on the provider and plan. In particular, Blockscout currently lists Base (8453) as requiring a paid plan on its hosted API, so use a suitable independent endpoint if you are keeping the experiment at zero cost.
+The default contract-list API is `https://api.blockscout.com/v2/api` and the default REST API base is `https://api.blockscout.com`. Override them with `--api-url` and `--rest-api-url` for another Blockscout-compatible deployment. The RPC endpoint must match the requested chain ID; Reliquary checks this before scanning. API access and supported chains depend on the provider and plan. Blockscout currently lists Base (8453) as requiring a paid plan on its hosted API, so use a suitable independent endpoint if you are keeping the experiment at zero cost.
 
-The scanner uses explorer pagination and then performs two read-only RPC calls per discovered contract (`eth_getBalance` and `eth_getCode`). Keep page counts conservative and respect provider rate limits.
+For every discovered contract, the scanner performs two pinned read-only RPC calls (`eth_getBalance` and `eth_getCode`), plus explorer API requests for activity counters and the first 100 ERC-20 holdings. Keep page counts conservative and respect provider rate limits.
 
 ## Workspace
 
@@ -69,7 +69,7 @@ A balance is not a recovery opportunity by itself. Findings progress through dis
 
 ## Roadmap
 
-1. Historical activity, token balances and internal-transfer adapters.
+1. Historical activity reconstruction and complete token-balance pagination.
 2. ABI/source and bytecode-assisted function classification.
 3. Proxy, role, beneficiary, timelock and governance authority analysis.
 4. Reproducible evidence bundles with block hashes, provider identity and independent corroboration.
