@@ -1,3 +1,4 @@
+use crate::history::{HistoricalActivity, inspect_address_history};
 use anyhow::{Context, Result, bail};
 use reliquary_core::{AssetCandidate, Evidence};
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,7 @@ pub struct DiscoveryRecord {
     pub activity_counters: ActivityCounters,
     pub token_holdings: Vec<TokenHolding>,
     pub token_holdings_truncated: bool,
+    pub historical_activity: HistoricalActivity,
     pub candidate: AssetCandidate,
 }
 
@@ -128,9 +130,10 @@ pub async fn discover(
     chain_id: &str,
     pages: u32,
     page_size: u32,
+    history_pages: u32,
 ) -> Result<Vec<DiscoveryRecord>> {
-    if pages == 0 || page_size == 0 || page_size > 100 {
-        bail!("pages must be >= 1 and page-size must be between 1 and 100");
+    if pages == 0 || page_size == 0 || page_size > 100 || history_pages == 0 {
+        bail!("pages and history-pages must be >= 1; page-size must be between 1 and 100");
     }
 
     let client = reqwest::Client::builder()
@@ -262,6 +265,16 @@ pub async fn discover(
             .collect();
         let token_holdings_truncated = token_page.next_page_params.is_some();
 
+        let historical_activity = inspect_address_history(
+            &client,
+            rest_api_url,
+            api_key,
+            chain_id,
+            &entry.address,
+            history_pages,
+        )
+        .await?;
+
         let mut candidate = AssetCandidate::from_rpc(
             rpc_chain.to_owned(),
             entry.address,
@@ -302,12 +315,34 @@ pub async fn discover(
             block_reference: None,
             note: "Explorer-indexed token balances, in each token's smallest unit. First page only; values and metadata require independent verification.".into(),
         });
+        candidate.evidence.push(Evidence {
+            kind: "explorer_historical_activity".into(),
+            source: format!(
+                "{}/{}/api/v2/addresses/{}",
+                rest_api_url.trim_end_matches('/'),
+                chain_id,
+                candidate.address
+            ),
+            observed_value: format!(
+                "latest={}; oldest={}; transactions={}; internal_transactions={}; token_transfers={}; native_balance_changes={}; complete={}",
+                historical_activity.latest_observed_activity.as_deref().unwrap_or("unknown"),
+                historical_activity.oldest_observed_activity.as_deref().unwrap_or("unknown"),
+                historical_activity.transactions.records_observed,
+                historical_activity.internal_transactions.records_observed,
+                historical_activity.token_transfers.records_observed,
+                historical_activity.native_flows.balance_changes.records_observed,
+                historical_activity.history_complete
+            ),
+            block_reference: None,
+            note: "Explorer-indexed, paginated history. Completeness is only relative to the configured page cap; if any feed has another page, history is incomplete. Latest observed timestamp is not proof that no later unindexed activity exists.".into(),
+        });
         records.push(DiscoveryRecord {
             contract_name: entry.contract_name,
             explorer_verified: entry.verified,
             activity_counters,
             token_holdings,
             token_holdings_truncated,
+            historical_activity,
             candidate,
         });
     }
